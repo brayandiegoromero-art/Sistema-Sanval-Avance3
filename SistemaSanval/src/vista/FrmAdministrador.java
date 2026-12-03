@@ -14,6 +14,8 @@ import java.awt.GridBagLayout;
 import java.awt.Insets;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.util.List;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
@@ -34,6 +36,8 @@ import javax.swing.table.DefaultTableCellRenderer;
 import javax.swing.table.DefaultTableModel;
 import javax.swing.table.JTableHeader;
 import modelo.Producto;
+import monitoreo.LoggerSanval;
+import util.ValidadorEntrada;
 
 public class FrmAdministrador extends JFrame {
 
@@ -87,6 +91,7 @@ public class FrmAdministrador extends JFrame {
 
     public FrmAdministrador() {
         this.productoDAO = new ProductoDAOImpl();
+        LoggerSanval.info("FrmAdministrador", "Iniciando panel administrativo de inventario.");
         configurarVentana();
         inicializarComponentes();
         cargarTablaProductos();
@@ -97,6 +102,12 @@ public class FrmAdministrador extends JFrame {
         setSize(1020, 700);
         setMinimumSize(new Dimension(880, 620));
         setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+        addWindowListener(new WindowAdapter() {
+            @Override
+            public void windowClosing(WindowEvent e) {
+                LoggerSanval.info("FrmAdministrador", "Cerrando panel administrativo de inventario.");
+            }
+        });
         setLocationRelativeTo(null);
         getContentPane().setBackground(COLOR_FONDO);
         setLayout(new BorderLayout(0, 0));
@@ -453,9 +464,19 @@ public class FrmAdministrador extends JFrame {
         String stockTexto = txtStock.getText().trim();
 
         if (sku.isEmpty() || descripcion.isEmpty() || talla.isEmpty() || stockTexto.isEmpty()) {
+            LoggerSanval.warn("FrmAdministrador", "Intento de registro con campos incompletos.");
             JOptionPane.showMessageDialog(this,
                     "Por favor, complete todos los campos (Código SKU, Descripción, Talla y Stock).",
                     "Campos Incompletos",
+                    JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        if (!ValidadorEntrada.esSkuValido(sku)) {
+            LoggerSanval.warn("FrmAdministrador", "Formato de SKU inválido en registro: " + sku);
+            JOptionPane.showMessageDialog(this,
+                    "El Código SKU debe tener entre 2 y 20 caracteres alfanuméricos o guiones (ej. GOR-08).",
+                    "SKU Inválido",
                     JOptionPane.WARNING_MESSAGE);
             return;
         }
@@ -464,6 +485,7 @@ public class FrmAdministrador extends JFrame {
         try {
             stock = Integer.parseInt(stockTexto);
             if (stock < 0) {
+                LoggerSanval.warn("FrmAdministrador", "Stock negativo ingresado en registro para SKU " + sku);
                 JOptionPane.showMessageDialog(this,
                         "El stock no puede ser un número negativo.",
                         "Stock Inválido",
@@ -471,6 +493,7 @@ public class FrmAdministrador extends JFrame {
                 return;
             }
         } catch (NumberFormatException e) {
+            LoggerSanval.warn("FrmAdministrador", "Formato no entero en Stock al registrar SKU " + sku);
             JOptionPane.showMessageDialog(this,
                     "El campo Stock debe contener un número entero válido.",
                     "Formato Inválido",
@@ -482,6 +505,7 @@ public class FrmAdministrador extends JFrame {
         boolean exito = productoDAO.registrar(nuevoProducto);
 
         if (exito) {
+            LoggerSanval.info("FrmAdministrador", "CRUD REGISTRAR exitoso: SKU=" + sku.toUpperCase() + ", stock=" + stock);
             JOptionPane.showMessageDialog(this,
                     "Producto registrado exitosamente con el SKU: " + sku.toUpperCase(),
                     "Registro Exitoso",
@@ -489,6 +513,7 @@ public class FrmAdministrador extends JFrame {
             limpiarCampos();
             cargarTablaProductos();
         } else {
+            LoggerSanval.error("FrmAdministrador", "CRUD REGISTRAR fallido para SKU=" + sku.toUpperCase());
             JOptionPane.showMessageDialog(this,
                     "No se pudo registrar el producto. Verifique que el Código SKU no esté duplicado y que MySQL esté activo.",
                     "Error al Registrar",
@@ -501,9 +526,19 @@ public class FrmAdministrador extends JFrame {
         String stockTexto = txtStock.getText().trim();
 
         if (sku.isEmpty() || stockTexto.isEmpty()) {
+            LoggerSanval.warn("FrmAdministrador", "Intento de actualizar stock sin SKU o cantidad.");
             JOptionPane.showMessageDialog(this,
                     "Seleccione un producto de la tabla o ingrese el Código SKU y el nuevo Stock.",
                     "Datos Requeridos",
+                    JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        if (!ValidadorEntrada.esSkuValido(sku)) {
+            LoggerSanval.warn("FrmAdministrador", "SKU inválido al actualizar stock: " + sku);
+            JOptionPane.showMessageDialog(this,
+                    "Ingrese un Código SKU válido (2 a 20 caracteres alfanuméricos o guiones).",
+                    "SKU Inválido",
                     JOptionPane.WARNING_MESSAGE);
             return;
         }
@@ -512,6 +547,7 @@ public class FrmAdministrador extends JFrame {
         try {
             nuevoStock = Integer.parseInt(stockTexto);
             if (nuevoStock < 0) {
+                LoggerSanval.warn("FrmAdministrador", "Stock negativo rechazado al actualizar SKU " + sku);
                 JOptionPane.showMessageDialog(this,
                         "El stock no puede ser negativo.",
                         "Stock Inválido",
@@ -519,6 +555,7 @@ public class FrmAdministrador extends JFrame {
                 return;
             }
         } catch (NumberFormatException e) {
+            LoggerSanval.warn("FrmAdministrador", "Formato inválido al actualizar stock de SKU " + sku);
             JOptionPane.showMessageDialog(this,
                     "Ingrese una cantidad numérica entera válida para el Stock.",
                     "Formato Inválido",
@@ -529,6 +566,7 @@ public class FrmAdministrador extends JFrame {
         boolean exito = productoDAO.actualizarStock(sku, nuevoStock);
 
         if (exito) {
+            LoggerSanval.info("FrmAdministrador", "CRUD ACTUALIZAR_STOCK exitoso: SKU=" + sku.toUpperCase() + ", nuevoStock=" + nuevoStock);
             JOptionPane.showMessageDialog(this,
                     "Stock actualizado correctamente para el producto " + sku.toUpperCase() + " (" + nuevoStock + " unidades).",
                     "Stock Actualizado",
@@ -536,6 +574,7 @@ public class FrmAdministrador extends JFrame {
             limpiarCampos();
             cargarTablaProductos();
         } else {
+            LoggerSanval.warn("FrmAdministrador", "CRUD ACTUALIZAR_STOCK no encontró SKU=" + sku.toUpperCase());
             JOptionPane.showMessageDialog(this,
                     "No se encontró ningún producto con el Código SKU: " + sku,
                     "Error al Actualizar",
@@ -547,9 +586,19 @@ public class FrmAdministrador extends JFrame {
         String sku = txtSku.getText().trim();
 
         if (sku.isEmpty()) {
+            LoggerSanval.warn("FrmAdministrador", "Intento de eliminar producto sin indicar SKU.");
             JOptionPane.showMessageDialog(this,
                     "Seleccione un producto de la tabla o ingrese su Código SKU para eliminarlo.",
                     "SKU Requerido",
+                    JOptionPane.WARNING_MESSAGE);
+            return;
+        }
+
+        if (!ValidadorEntrada.esSkuValido(sku)) {
+            LoggerSanval.warn("FrmAdministrador", "SKU inválido al intentar eliminar: " + sku);
+            JOptionPane.showMessageDialog(this,
+                    "El Código SKU ingresado no tiene un formato válido.",
+                    "SKU Inválido",
                     JOptionPane.WARNING_MESSAGE);
             return;
         }
@@ -567,6 +616,7 @@ public class FrmAdministrador extends JFrame {
         boolean exito = productoDAO.eliminar(sku);
 
         if (exito) {
+            LoggerSanval.info("FrmAdministrador", "CRUD ELIMINAR exitoso: SKU=" + sku.toUpperCase());
             JOptionPane.showMessageDialog(this,
                     "El producto " + sku.toUpperCase() + " fue eliminado correctamente.",
                     "Producto Eliminado",
@@ -574,6 +624,7 @@ public class FrmAdministrador extends JFrame {
             limpiarCampos();
             cargarTablaProductos();
         } else {
+            LoggerSanval.warn("FrmAdministrador", "CRUD ELIMINAR fallido para SKU=" + sku.toUpperCase());
             JOptionPane.showMessageDialog(this,
                     "No se pudo eliminar el producto. Verifique que el Código SKU exista en la base de datos.",
                     "Error al Eliminar",

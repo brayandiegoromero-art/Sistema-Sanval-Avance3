@@ -552,39 +552,98 @@ document.addEventListener("DOMContentLoaded", () => {
         observer.observe(reveal);
     });
 });
-function procesarCompra(sku) {
-    // 1. Mostramos al cliente que se está procesando
-    alert("Procesando la compra del artículo: " + sku + "...");
+const API_BASE_URL = 'http://localhost:8080';
 
-    // 2. Aquí hacemos la petición real a tu servidor Java (Servlet/API)
-    // Nota: Esta URL asume que tu servidor Java estará corriendo en el puerto 8080
-    fetch('http://localhost:8080/SistemaSanval/Comprar?sku=' + sku, {
+function procesarCompra(sku) {
+    if (!sku || typeof sku !== 'string' || !/^[A-Za-z0-9_-]{2,20}$/.test(sku.trim())) {
+        alert("⚠️ Código SKU inválido. No se pudo procesar la compra.");
+        return;
+    }
+
+    const skuLimpio = sku.trim();
+    fetch(`${API_BASE_URL}/Comprar?sku=${encodeURIComponent(skuLimpio)}`, {
         method: 'POST'
     })
-    .then(response => {
-        if(response.ok) {
-            alert("¡Compra exitosa! Se ha descontado 1 unidad del inventario.");
+    .then(async response => {
+        const detalle = (await response.text()).trim();
+        if (response.ok) {
+            alert(`✅ ¡Compra exitosa! Se ha descontado 1 unidad de ${skuLimpio} del inventario real en MySQL.`);
+        } else if (response.status === 409) {
+            alert(`❌ Stock insuficiente para ${skuLimpio}. Verifica la disponibilidad en el almacén.`);
+        } else if (response.status === 400) {
+            alert(`⚠️ Solicitud inválida (${detalle || 'parámetros incorrectos'}).`);
         } else {
-            alert("Error: No hay stock suficiente o el servidor está apagado.");
+            alert("❌ Error en el servidor al procesar la compra. Verifica la conexión con MySQL.");
         }
     })
-    .catch(error => {
-        console.error("Error de conexión con Java:", error);
-        alert("Simulación web: Para que el descuento en MySQL ocurra de verdad, tu proyecto en NetBeans debe estar corriendo en un servidor como Apache Tomcat.");
+    .catch(() => {
+        alert("⚠️ Error de conexión: Asegúrate de que ApiServidor.java esté ejecutándose en el puerto 8080.");
     });
 }
-function procesarCompra(sku) {
-    fetch('http://localhost:8080/Comprar?sku=' + sku, {
-        method: 'POST'
-    })
-    .then(response => {
-        if(response.ok) {
-            alert("✅ ¡Compra exitosa! Se ha descontado 1 unidad de " + sku + " del inventario real en MySQL.");
+
+function enviarFormularioContacto(event) {
+    event.preventDefault();
+
+    const nombreEl = document.getElementById('contactoNombre');
+    const correoEl = document.getElementById('contactoCorreo');
+    const asuntoEl = document.getElementById('contactoAsunto');
+    const mensajeEl = document.getElementById('contactoMensaje');
+    const estadoEl = document.getElementById('contactoEstado');
+    const btnEl = document.getElementById('btnEnviarContacto');
+
+    if (!nombreEl || !correoEl || !asuntoEl || !mensajeEl) {
+        return;
+    }
+
+    const nombre = nombreEl.value.trim();
+    const correo = correoEl.value.trim();
+    const asunto = asuntoEl.value.trim();
+    const mensaje = mensajeEl.value.trim();
+
+    const mostrarEstado = (texto, esError) => {
+        if (estadoEl) {
+            estadoEl.textContent = texto;
+            estadoEl.style.color = esError ? '#ff6b6b' : '#4caf50';
         } else {
-            alert("❌ Error: No se pudo procesar la compra. Verifica el stock.");
+            alert(texto);
+        }
+    };
+
+    if (!nombre || !asunto || !mensaje || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo)) {
+        mostrarEstado('⚠️ Completa todos los campos e ingresa un correo electrónico válido.', true);
+        return;
+    }
+
+    const cuerpo = new URLSearchParams({ nombre, correo, asunto, mensaje }).toString();
+    if (btnEl) {
+        btnEl.disabled = true;
+        btnEl.textContent = 'Enviando...';
+    }
+
+    fetch(`${API_BASE_URL}/Contacto`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+        body: cuerpo
+    })
+    .then(async response => {
+        const texto = (await response.text()).trim();
+        if (response.ok) {
+            mostrarEstado('✅ Mensaje enviado correctamente. Nuestro equipo te responderá pronto.', false);
+            const form = document.getElementById('formContacto');
+            if (form) form.reset();
+        } else if (response.status === 400) {
+            mostrarEstado(`⚠️ Verifica los datos ingresados (${texto}).`, true);
+        } else {
+            mostrarEstado('❌ No se pudo registrar el mensaje en la base de datos.', true);
         }
     })
-    .catch(error => {
-        alert("⚠️ Error de conexión: Asegúrate de que el ApiServidor.java esté ejecutándose en NetBeans.");
+    .catch(() => {
+        mostrarEstado('⚠️ No se pudo conectar con ApiServidor en http://localhost:8080.', true);
+    })
+    .finally(() => {
+        if (btnEl) {
+            btnEl.disabled = false;
+            btnEl.textContent = 'Enviar Mensaje';
+        }
     });
 }

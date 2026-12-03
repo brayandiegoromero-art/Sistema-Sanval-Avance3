@@ -34,14 +34,15 @@
                 <p>Sábados: 9:00 AM - 1:00 PM</p>
             </div>
 
-            <!-- Formulario corregido -->
-            <div class="form-contacto">
-                <input type="text" placeholder="Nombre Completo o Empresa">
-                <input type="email" placeholder="Correo Electrónico">
-                <input type="text" placeholder="Asunto (Ej. Pedido de 50 gorros)">
-                <textarea rows="5" placeholder="Escribe tu mensaje aquí..."></textarea>
-                <button class="btn-principal" style="width: 100%;">Enviar Mensaje</button>
-            </div>
+            <!-- Formulario conectado al endpoint /Contacto de ApiServidor -->
+            <form id="formContacto" class="form-contacto" onsubmit="enviarFormularioContacto(event)">
+                <input id="contactoNombre" type="text" maxlength="100" placeholder="Nombre Completo o Empresa" required>
+                <input id="contactoCorreo" type="email" maxlength="100" placeholder="Correo Electrónico" required>
+                <input id="contactoAsunto" type="text" maxlength="150" placeholder="Asunto (Ej. Pedido de 50 gorros)" required>
+                <textarea id="contactoMensaje" rows="5" maxlength="5000" placeholder="Escribe tu mensaje aquí..." required></textarea>
+                <button id="btnEnviarContacto" type="submit" class="btn-principal" style="width: 100%;">Enviar Mensaje</button>
+                <div id="contactoEstado" aria-live="polite" style="font-size: 14px; min-height: 20px;"></div>
+            </form>
         </div>
     </section>
 

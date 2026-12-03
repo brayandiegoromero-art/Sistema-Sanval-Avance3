@@ -1,9 +1,15 @@
 package controlador;
 
-import com.sun.net.httpserver.HttpServer;
-import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpHandler;
+import com.sun.net.httpserver.HttpServer;
+import dao.MensajeContactoDAO;
+import dao.MensajeContactoDAOImpl;
+import dao.ProductoDAO;
+import dao.ProductoDAOImpl;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.InetSocketAddress;
 import java.net.URLDecoder;
@@ -12,61 +18,144 @@ import java.text.SimpleDateFormat;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import dao.MensajeContactoDAO;
-import dao.MensajeContactoDAOImpl;
-import dao.ProductoDAO;
-import dao.ProductoDAOImpl;
+import modelo.Conexion;
 import modelo.MensajeContacto;
+import monitoreo.LoggerSanval;
+import monitoreo.MonitorSistema;
+import util.ValidadorEntrada;
 
 public class ApiServidor {
-    
+
+    private static final String MODULO = "ApiServidor";
+    private static final int PUERTO_DEFECTO = 8080;
+    private static final int MAX_CUERPO_BYTES = 32 * 1024;
+    private static HttpServer servidorActivo;
+
     public static void main(String[] args) throws Exception {
         // Asegura que exista la tabla donde se guardan los mensajes de Contacto
         new MensajeContactoDAOImpl().crearTablaSiNoExiste();
 
-        // Crea un servidor web local en el puerto 8080
-        HttpServer server = HttpServer.create(new InetSocketAddress(8080), 0);
+        iniciarServidor(PUERTO_DEFECTO);
+
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            detenerServidor();
+        }, "sanval-shutdown-hook"));
+    }
+
+    /**
+     * Crea y configura el servidor HTTP sin iniciarlo (facilita pruebas unitarias e integración).
+     */
+    public static HttpServer crearServidor(int puerto) throws IOException {
+        HttpServer server = HttpServer.create(new InetSocketAddress(puerto), 0);
         server.createContext("/Comprar", new ComprarHandler());
         server.createContext("/Contacto", new ContactoHandler());   // recibe el formulario de la web
         server.createContext("/Mensajes", new MensajesHandler());   // panel para que la empresa vea los pedidos
+        server.createContext("/Salud", new SaludHandler());         // estado de salud en tiempo real
+        server.createContext("/Metricas", new SaludHandler());      // alias para monitoreo de métricas
         server.setExecutor(null);
-        server.start();
-        System.out.println("[SISTEMA SANVAL] Servidor API iniciado en el puerto 8080.");
+        return server;
+    }
+
+    public static synchronized void iniciarServidor(int puerto) throws IOException {
+        servidorActivo = crearServidor(puerto);
+        servidorActivo.start();
+        int puertoReal = servidorActivo.getAddress().getPort();
+        LoggerSanval.info(MODULO, "Servidor API iniciado en el puerto " + puertoReal + ".");
+        LoggerSanval.info(MODULO, "Endpoints activos: /Comprar, /Contacto, /Mensajes, /Salud, /Metricas");
         System.out.println("[SISTEMA SANVAL] Esperando compras desde la pagina web...");
-        System.out.println("[SISTEMA SANVAL] Mensajes de clientes: http://localhost:8080/Mensajes");
+        System.out.println("[SISTEMA SANVAL] Mensajes de clientes: http://localhost:" + puertoReal + "/Mensajes");
+        System.out.println("[SISTEMA SANVAL] Salud y metricas: http://localhost:" + puertoReal + "/Salud");
+    }
+
+    public static synchronized void detenerServidor() {
+        if (servidorActivo != null) {
+            int puerto = servidorActivo.getAddress().getPort();
+            servidorActivo.stop(1);
+            servidorActivo = null;
+            LoggerSanval.info(MODULO, "Servidor API detenido correctamente (puerto " + puerto + ").");
+        }
     }
 
     static class ComprarHandler implements HttpHandler {
         @Override
         public void handle(HttpExchange t) throws IOException {
-            // Permite que el HTML se conecte sin bloqueos de seguridad (CORS)
-            t.getResponseHeaders().add("Access-Control-Allow-Origin", "*");
-            t.getResponseHeaders().add("Access-Control-Allow-Methods", "POST, OPTIONS");
+            long inicio = System.currentTimeMillis();
+            int codigoRespuesta = 500;
+            try {
+                agregarCabecerasCors(t, "POST, OPTIONS");
 
-            if (t.getRequestMethod().equalsIgnoreCase("OPTIONS")) {
-                t.sendResponseHeaders(204, -1);
-                return;
-            }
+                if (t.getRequestMethod().equalsIgnoreCase("OPTIONS")) {
+                    codigoRespuesta = 204;
+                    t.sendResponseHeaders(204, -1);
+                    t.close();
+                    return;
+                }
 
-            // Captura el SKU que envía la web desde el botón HTML
-            String query = t.getRequestURI().getQuery();
-            String sku = query.split("=")[1];
+                if (!t.getRequestMethod().equalsIgnoreCase("POST")) {
+                    codigoRespuesta = 405;
+                    LoggerSanval.warn(MODULO, "Método HTTP no permitido en /Comprar: " + t.getRequestMethod());
+                    responder(t, 405, "text/plain; charset=UTF-8", "METODO_NO_PERMITIDO");
+                    return;
+                }
 
-            // Llama al DAO para restar 1 unidad en MySQL
-            ProductoDAO dao = new ProductoDAOImpl();
-            boolean exito = dao.reducirStock(sku, 1);
+                Map<String, String> params = leerFormulario(t.getRequestURI().getRawQuery());
+                String sku = params.get("sku");
+                if (!ValidadorEntrada.esSkuValido(sku)) {
+                    codigoRespuesta = 400;
+                    LoggerSanval.warn(MODULO, "Solicitud /Comprar rechazada por SKU inválido: " + sku);
+                    MonitorSistema.obtenerInstancia().registrarCompra(false, sku == null ? "NULL" : sku);
+                    responder(t, 400, "text/plain; charset=UTF-8", "SKU_INVALIDO");
+                    return;
+                }
 
-            // Responde a la página web si fue exitoso o no
-            String respuesta = exito ? "OK" : "ERROR";
-            t.sendResponseHeaders(exito ? 200 : 500, respuesta.getBytes().length);
-            OutputStream os = t.getResponseBody();
-            os.write(respuesta.getBytes());
-            os.close();
-            
-            if(exito) {
-                System.out.println("[VENTA EXITOSA] Se descontó 1 unidad de " + sku + " en MySQL.");
-            } else {
-                System.err.println("[ERROR] No se pudo descontar stock de " + sku + ". Verifica que exista en la tabla Inventario.");
+                int cantidad = 1;
+                if (params.containsKey("cantidad")) {
+                    try {
+                        cantidad = Integer.parseInt(params.get("cantidad").trim());
+                    } catch (NumberFormatException e) {
+                        codigoRespuesta = 400;
+                        LoggerSanval.warn(MODULO, "Cantidad no numérica en /Comprar para SKU " + sku);
+                        MonitorSistema.obtenerInstancia().registrarCompra(false, sku);
+                        responder(t, 400, "text/plain; charset=UTF-8", "CANTIDAD_INVALIDA");
+                        return;
+                    }
+                    if (cantidad <= 0 || cantidad > 100) {
+                        codigoRespuesta = 400;
+                        LoggerSanval.warn(MODULO, "Cantidad fuera de rango (1-100) en /Comprar: " + cantidad);
+                        MonitorSistema.obtenerInstancia().registrarCompra(false, sku);
+                        responder(t, 400, "text/plain; charset=UTF-8", "CANTIDAD_INVALIDA");
+                        return;
+                    }
+                }
+
+                String skuLimpio = sku.trim();
+                ProductoDAO dao = new ProductoDAOImpl();
+                boolean exito = dao.reducirStock(skuLimpio, cantidad);
+
+                if (exito) {
+                    codigoRespuesta = 200;
+                    LoggerSanval.info(MODULO, "VENTA EXITOSA desde Web_Sanval: SKU=" + skuLimpio + ", cantidad=" + cantidad);
+                    MonitorSistema.obtenerInstancia().registrarCompra(true, skuLimpio);
+                    responder(t, 200, "text/plain; charset=UTF-8", "OK");
+                } else {
+                    boolean bdDisponible = Conexion.verificarConexion();
+                    codigoRespuesta = bdDisponible ? 409 : 500;
+                    String cuerpo = bdDisponible ? "STOCK_INSUFICIENTE" : "ERROR_BD";
+                    MonitorSistema.obtenerInstancia().registrarCompra(false, skuLimpio);
+                    if (bdDisponible) {
+                        LoggerSanval.warn(MODULO, "Compra rechazada por stock insuficiente o SKU inexistente: " + skuLimpio);
+                    } else {
+                        LoggerSanval.error(MODULO, "No se pudo procesar compra de " + skuLimpio + " por falta de conexión a SanvalDB.");
+                    }
+                    responder(t, codigoRespuesta, "text/plain; charset=UTF-8", cuerpo);
+                }
+            } catch (Exception e) {
+                codigoRespuesta = 500;
+                LoggerSanval.error(MODULO, "Error inesperado en /Comprar", e);
+                responder(t, 500, "text/plain; charset=UTF-8", "ERROR_INTERNO");
+            } finally {
+                long duracion = System.currentTimeMillis() - inicio;
+                MonitorSistema.obtenerInstancia().registrarPeticion("/Comprar", codigoRespuesta, duracion);
             }
         }
     }
@@ -78,44 +167,65 @@ public class ApiServidor {
     static class ContactoHandler implements HttpHandler {
         @Override
         public void handle(HttpExchange t) throws IOException {
-            t.getResponseHeaders().add("Access-Control-Allow-Origin", "*");
-            t.getResponseHeaders().add("Access-Control-Allow-Methods", "POST, OPTIONS");
-            t.getResponseHeaders().add("Access-Control-Allow-Headers", "Content-Type");
+            long inicio = System.currentTimeMillis();
+            int codigoRespuesta = 500;
+            try {
+                agregarCabecerasCors(t, "POST, OPTIONS");
 
-            if (t.getRequestMethod().equalsIgnoreCase("OPTIONS")) {
-                t.sendResponseHeaders(204, -1);
-                return;
-            }
-            if (!t.getRequestMethod().equalsIgnoreCase("POST")) {
-                responder(t, 405, "text/plain", "Metodo no permitido");
-                return;
-            }
+                if (t.getRequestMethod().equalsIgnoreCase("OPTIONS")) {
+                    codigoRespuesta = 204;
+                    t.sendResponseHeaders(204, -1);
+                    t.close();
+                    return;
+                }
+                if (!t.getRequestMethod().equalsIgnoreCase("POST")) {
+                    codigoRespuesta = 405;
+                    LoggerSanval.warn(MODULO, "Método HTTP no permitido en /Contacto: " + t.getRequestMethod());
+                    responder(t, 405, "text/plain; charset=UTF-8", "Metodo no permitido");
+                    return;
+                }
 
-            // Lee el cuerpo enviado por la web (formato nombre=...&correo=...)
-            String cuerpo = new String(t.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
-            Map<String, String> datos = leerFormulario(cuerpo);
+                String cuerpo = leerCuerpoLimitado(t.getRequestBody(), MAX_CUERPO_BYTES);
+                if (cuerpo == null) {
+                    codigoRespuesta = 413;
+                    LoggerSanval.warn(MODULO, "Payload demasiado grande rechazado en /Contacto");
+                    responder(t, 413, "text/plain; charset=UTF-8", "PAYLOAD_DEMASIADO_GRANDE");
+                    return;
+                }
 
-            String nombre = recortar(datos.get("nombre"), 100);
-            String correo = recortar(datos.get("correo"), 100);
-            String asunto = recortar(datos.get("asunto"), 150);
-            String mensaje = recortar(datos.get("mensaje"), 5000);
+                Map<String, String> datos = leerFormulario(cuerpo);
+                String nombre = ValidadorEntrada.recortar(datos.get("nombre"), 100);
+                String correo = ValidadorEntrada.recortar(datos.get("correo"), 100);
+                String asunto = ValidadorEntrada.recortar(datos.get("asunto"), 150);
+                String mensaje = ValidadorEntrada.recortar(datos.get("mensaje"), 5000);
 
-            // Validación básica en el servidor
-            if (nombre.isEmpty() || asunto.isEmpty() || mensaje.isEmpty()
-                    || !correo.matches("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$")) {
-                responder(t, 400, "text/plain", "DATOS_INVALIDOS");
-                return;
-            }
+                if (nombre.isEmpty() || asunto.isEmpty() || mensaje.isEmpty()
+                        || !ValidadorEntrada.esCorreoValido(correo)) {
+                    codigoRespuesta = 400;
+                    LoggerSanval.warn(MODULO, "Formulario /Contacto rechazado por datos inválidos (correo=" + correo + ")");
+                    responder(t, 400, "text/plain; charset=UTF-8", "DATOS_INVALIDOS");
+                    return;
+                }
 
-            MensajeContactoDAO dao = new MensajeContactoDAOImpl();
-            boolean exito = dao.guardar(new MensajeContacto(nombre, correo, asunto, mensaje));
+                MensajeContactoDAO dao = new MensajeContactoDAOImpl();
+                boolean exito = dao.guardar(new MensajeContacto(nombre, correo, asunto, mensaje));
 
-            responder(t, exito ? 200 : 500, "text/plain", exito ? "OK" : "ERROR");
+                codigoRespuesta = exito ? 200 : 500;
+                MonitorSistema.obtenerInstancia().registrarContacto(exito);
+                responder(t, codigoRespuesta, "text/plain; charset=UTF-8", exito ? "OK" : "ERROR");
 
-            if (exito) {
-                System.out.println("[NUEVO MENSAJE] " + nombre + " <" + correo + "> - " + asunto);
-            } else {
-                System.err.println("[ERROR] No se pudo guardar el mensaje de " + correo + ". Verifica la conexion a MySQL.");
+                if (exito) {
+                    LoggerSanval.info(MODULO, "NUEVO MENSAJE registrado desde Web_Sanval: " + nombre + " <" + correo + "> - " + asunto);
+                } else {
+                    LoggerSanval.error(MODULO, "No se pudo guardar el mensaje de " + correo + ". Verifica la conexión a MySQL.");
+                }
+            } catch (Exception e) {
+                codigoRespuesta = 500;
+                LoggerSanval.error(MODULO, "Error inesperado en /Contacto", e);
+                responder(t, 500, "text/plain; charset=UTF-8", "ERROR_INTERNO");
+            } finally {
+                long duracion = System.currentTimeMillis() - inicio;
+                MonitorSistema.obtenerInstancia().registrarPeticion("/Contacto", codigoRespuesta, duracion);
             }
         }
     }
@@ -128,103 +238,186 @@ public class ApiServidor {
     static class MensajesHandler implements HttpHandler {
         @Override
         public void handle(HttpExchange t) throws IOException {
-            MensajeContactoDAO dao = new MensajeContactoDAOImpl();
-
-            // Acción para marcar un mensaje como atendido o pendiente
-            Map<String, String> params = leerFormulario(t.getRequestURI().getRawQuery());
+            long inicio = System.currentTimeMillis();
+            int codigoRespuesta = 200;
             try {
-                if (params.containsKey("atender")) {
-                    dao.cambiarEstado(Integer.parseInt(params.get("atender")), "Atendido");
-                    redirigir(t);
-                    return;
-                }
-                if (params.containsKey("pendiente")) {
-                    dao.cambiarEstado(Integer.parseInt(params.get("pendiente")), "Pendiente");
-                    redirigir(t);
-                    return;
-                }
-            } catch (NumberFormatException e) {
-                // id inválido: se ignora y se muestra la lista
-            }
+                MensajeContactoDAO dao = new MensajeContactoDAOImpl();
 
-            List<MensajeContacto> lista = dao.listar();
-            long pendientes = lista.stream().filter(m -> "Pendiente".equals(m.getEstado())).count();
-            SimpleDateFormat formato = new SimpleDateFormat("dd/MM/yyyy HH:mm");
-
-            StringBuilder html = new StringBuilder();
-            html.append("<!DOCTYPE html><html lang='es'><head><meta charset='UTF-8'>")
-                .append("<meta http-equiv='refresh' content='60'>")
-                .append("<title>Sanval | Mensajes de clientes</title><style>")
-                .append("body{font-family:Poppins,Arial,sans-serif;background:#111;color:#eee;margin:0;padding:30px 5%;}")
-                .append("h1{margin:0 0 5px;} h1 span{color:#cc0000;} .sub{color:#aaa;margin-bottom:25px;}")
-                .append("table{width:100%;border-collapse:collapse;background:#1b1d22;}")
-                .append("th,td{padding:12px;border-bottom:1px solid #333;text-align:left;vertical-align:top;}")
-                .append("th{background:#cc0000;color:#fff;} td.msg{white-space:pre-wrap;max-width:420px;}")
-                .append(".Pendiente{color:#ffb300;font-weight:bold;} .Atendido{color:#4caf50;font-weight:bold;}")
-                .append("a.btn{color:#fff;background:#333;padding:6px 10px;border-radius:4px;text-decoration:none;font-size:13px;}")
-                .append("a.btn:hover{background:#cc0000;} a{color:#ff6666;}")
-                .append("</style></head><body>")
-                .append("<h1>SANVAL <span>S.A.C.</span> - Mensajes de clientes</h1>")
-                .append("<div class='sub'>Total: ").append(lista.size())
-                .append(" | Pendientes: <b class='Pendiente'>").append(pendientes).append("</b>")
-                .append(" | La página se actualiza cada 60 segundos.</div>");
-
-            if (lista.isEmpty()) {
-                html.append("<p>Aún no hay mensajes. Cuando un cliente envíe el formulario de Contacto aparecerá aquí.</p>");
-            } else {
-                html.append("<table><tr><th>#</th><th>Fecha</th><th>Cliente</th><th>Asunto</th><th>Mensaje</th><th>Estado</th><th>Acción</th></tr>");
-                for (MensajeContacto m : lista) {
-                    String correo = escapar(m.getCorreo());
-                    html.append("<tr>")
-                        .append("<td>").append(m.getIdMensaje()).append("</td>")
-                        .append("<td>").append(m.getFechaEnvio() == null ? "-" : formato.format(m.getFechaEnvio())).append("</td>")
-                        .append("<td><b>").append(escapar(m.getNombre())).append("</b><br>")
-                        .append("<a href='mailto:").append(correo).append("'>").append(correo).append("</a></td>")
-                        .append("<td>").append(escapar(m.getAsunto())).append("</td>")
-                        .append("<td class='msg'>").append(escapar(m.getMensaje())).append("</td>")
-                        .append("<td class='").append(escapar(m.getEstado())).append("'>").append(escapar(m.getEstado())).append("</td>")
-                        .append("<td>");
-                    if ("Pendiente".equals(m.getEstado())) {
-                        html.append("<a class='btn' href='/Mensajes?atender=").append(m.getIdMensaje()).append("'>Marcar atendido</a>");
-                    } else {
-                        html.append("<a class='btn' href='/Mensajes?pendiente=").append(m.getIdMensaje()).append("'>Volver a pendiente</a>");
+                // Acción para marcar un mensaje como atendido o pendiente
+                Map<String, String> params = leerFormulario(t.getRequestURI().getRawQuery());
+                try {
+                    if (params.containsKey("atender")) {
+                        int id = Integer.parseInt(params.get("atender"));
+                        if (id > 0) {
+                            dao.cambiarEstado(id, "Atendido");
+                        } else {
+                            LoggerSanval.warn(MODULO, "ID no positivo en /Mensajes?atender=" + id);
+                        }
+                        codigoRespuesta = 303;
+                        redirigir(t);
+                        return;
                     }
-                    html.append("</td></tr>");
+                    if (params.containsKey("pendiente")) {
+                        int id = Integer.parseInt(params.get("pendiente"));
+                        if (id > 0) {
+                            dao.cambiarEstado(id, "Pendiente");
+                        } else {
+                            LoggerSanval.warn(MODULO, "ID no positivo en /Mensajes?pendiente=" + id);
+                        }
+                        codigoRespuesta = 303;
+                        redirigir(t);
+                        return;
+                    }
+                } catch (NumberFormatException e) {
+                    LoggerSanval.warn(MODULO, "Parámetro ID inválido en /Mensajes: " + t.getRequestURI().getRawQuery());
                 }
-                html.append("</table>");
-            }
-            html.append("</body></html>");
 
-            responder(t, 200, "text/html; charset=UTF-8", html.toString());
+                List<MensajeContacto> lista = dao.listar();
+                long pendientes = lista.stream().filter(m -> "Pendiente".equals(m.getEstado())).count();
+                SimpleDateFormat formato = new SimpleDateFormat("dd/MM/yyyy HH:mm");
+
+                StringBuilder html = new StringBuilder();
+                html.append("<!DOCTYPE html><html lang='es'><head><meta charset='UTF-8'>")
+                    .append("<meta http-equiv='refresh' content='60'>")
+                    .append("<title>Sanval | Mensajes de clientes</title><style>")
+                    .append("body{font-family:Poppins,Arial,sans-serif;background:#111;color:#eee;margin:0;padding:30px 5%;}")
+                    .append("h1{margin:0 0 5px;} h1 span{color:#cc0000;} .sub{color:#aaa;margin-bottom:25px;}")
+                    .append("table{width:100%;border-collapse:collapse;background:#1b1d22;}")
+                    .append("th,td{padding:12px;border-bottom:1px solid #333;text-align:left;vertical-align:top;}")
+                    .append("th{background:#cc0000;color:#fff;} td.msg{white-space:pre-wrap;max-width:420px;}")
+                    .append(".Pendiente{color:#ffb300;font-weight:bold;} .Atendido{color:#4caf50;font-weight:bold;}")
+                    .append("a.btn{color:#fff;background:#333;padding:6px 10px;border-radius:4px;text-decoration:none;font-size:13px;}")
+                    .append("a.btn:hover{background:#cc0000;} a{color:#ff6666;}")
+                    .append("</style></head><body>")
+                    .append("<h1>SANVAL <span>S.A.C.</span> - Mensajes de clientes</h1>")
+                    .append("<div class='sub'>Total: ").append(lista.size())
+                    .append(" | Pendientes: <b class='Pendiente'>").append(pendientes).append("</b>")
+                    .append(" | <a href='/Salud' target='_blank'>Ver salud del sistema</a>")
+                    .append(" | La página se actualiza cada 60 segundos.</div>");
+
+                if (lista.isEmpty()) {
+                    html.append("<p>Aún no hay mensajes. Cuando un cliente envíe el formulario de Contacto aparecerá aquí.</p>");
+                } else {
+                    html.append("<table><tr><th>#</th><th>Fecha</th><th>Cliente</th><th>Asunto</th><th>Mensaje</th><th>Estado</th><th>Acción</th></tr>");
+                    for (MensajeContacto m : lista) {
+                        String correo = escapar(m.getCorreo());
+                        html.append("<tr>")
+                            .append("<td>").append(m.getIdMensaje()).append("</td>")
+                            .append("<td>").append(m.getFechaEnvio() == null ? "-" : formato.format(m.getFechaEnvio())).append("</td>")
+                            .append("<td><b>").append(escapar(m.getNombre())).append("</b><br>")
+                            .append("<a href='mailto:").append(correo).append("'>").append(correo).append("</a></td>")
+                            .append("<td>").append(escapar(m.getAsunto())).append("</td>")
+                            .append("<td class='msg'>").append(escapar(m.getMensaje())).append("</td>")
+                            .append("<td class='").append(escapar(m.getEstado())).append("'>").append(escapar(m.getEstado())).append("</td>")
+                            .append("<td>");
+                        if ("Pendiente".equals(m.getEstado())) {
+                            html.append("<a class='btn' href='/Mensajes?atender=").append(m.getIdMensaje()).append("'>Marcar atendido</a>");
+                        } else {
+                            html.append("<a class='btn' href='/Mensajes?pendiente=").append(m.getIdMensaje()).append("'>Volver a pendiente</a>");
+                        }
+                        html.append("</td></tr>");
+                    }
+                    html.append("</table>");
+                }
+                html.append("</body></html>");
+
+                LoggerSanval.info(MODULO, "Panel /Mensajes consultado (" + lista.size() + " mensajes)");
+                responder(t, 200, "text/html; charset=UTF-8", html.toString());
+            } catch (Exception e) {
+                codigoRespuesta = 500;
+                LoggerSanval.error(MODULO, "Error inesperado en /Mensajes", e);
+                responder(t, 500, "text/plain; charset=UTF-8", "ERROR_INTERNO");
+            } finally {
+                long duracion = System.currentTimeMillis() - inicio;
+                MonitorSistema.obtenerInstancia().registrarPeticion("/Mensajes", codigoRespuesta, duracion);
+            }
+        }
+    }
+
+    /* ==========================================================
+       SALUD / METRICAS: expone estado de conexión a SanvalDB
+       y métricas del sistema en formato JSON.
+       ========================================================== */
+    static class SaludHandler implements HttpHandler {
+        @Override
+        public void handle(HttpExchange t) throws IOException {
+            long inicio = System.currentTimeMillis();
+            int codigoRespuesta = 200;
+            try {
+                agregarCabecerasCors(t, "GET, OPTIONS");
+
+                if (t.getRequestMethod().equalsIgnoreCase("OPTIONS")) {
+                    codigoRespuesta = 204;
+                    t.sendResponseHeaders(204, -1);
+                    t.close();
+                    return;
+                }
+                if (!t.getRequestMethod().equalsIgnoreCase("GET")) {
+                    codigoRespuesta = 405;
+                    responder(t, 405, "application/json; charset=UTF-8", "{\"error\":\"Metodo no permitido\"}");
+                    return;
+                }
+
+                String json = MonitorSistema.obtenerInstancia().obtenerMetricasJson();
+                responder(t, 200, "application/json; charset=UTF-8", json);
+            } catch (Exception e) {
+                codigoRespuesta = 500;
+                LoggerSanval.error(MODULO, "Error al consultar endpoint de salud", e);
+                responder(t, 500, "application/json; charset=UTF-8", "{\"estado\":\"ERROR\"}");
+            } finally {
+                long duracion = System.currentTimeMillis() - inicio;
+                MonitorSistema.obtenerInstancia().registrarPeticion(t.getRequestURI().getPath(), codigoRespuesta, duracion);
+            }
         }
     }
 
     /* ------------------ Utilidades ------------------ */
 
-    private static Map<String, String> leerFormulario(String texto) {
+    private static void agregarCabecerasCors(HttpExchange t, String metodosPermitidos) {
+        t.getResponseHeaders().set("Access-Control-Allow-Origin", "*");
+        t.getResponseHeaders().set("Access-Control-Allow-Methods", metodosPermitidos);
+        t.getResponseHeaders().set("Access-Control-Allow-Headers", "Content-Type");
+    }
+
+    public static Map<String, String> leerFormulario(String texto) {
         Map<String, String> mapa = new HashMap<>();
-        if (texto == null || texto.isEmpty()) return mapa;
+        if (texto == null || texto.isEmpty()) {
+            return mapa;
+        }
         for (String par : texto.split("&")) {
             int i = par.indexOf('=');
-            if (i <= 0) continue;
-            String clave = URLDecoder.decode(par.substring(0, i), StandardCharsets.UTF_8);
-            String valor = URLDecoder.decode(par.substring(i + 1), StandardCharsets.UTF_8);
-            mapa.put(clave, valor);
+            if (i <= 0) {
+                continue;
+            }
+            try {
+                String clave = URLDecoder.decode(par.substring(0, i), StandardCharsets.UTF_8);
+                String valor = URLDecoder.decode(par.substring(i + 1), StandardCharsets.UTF_8);
+                mapa.put(clave, valor);
+            } catch (IllegalArgumentException ignored) {
+                // Parámetro mal codificado ignorado de forma segura
+            }
         }
         return mapa;
     }
 
-    private static String recortar(String valor, int max) {
-        if (valor == null) return "";
-        valor = valor.trim();
-        return valor.length() > max ? valor.substring(0, max) : valor;
+    private static String leerCuerpoLimitado(InputStream is, int maxBytes) throws IOException {
+        ByteArrayOutputStream buffer = new ByteArrayOutputStream();
+        byte[] chunk = new byte[1024];
+        int total = 0;
+        int leidos;
+        while ((leidos = is.read(chunk)) != -1) {
+            total += leidos;
+            if (total > maxBytes) {
+                return null;
+            }
+            buffer.write(chunk, 0, leidos);
+        }
+        return new String(buffer.toByteArray(), StandardCharsets.UTF_8);
     }
 
     // Evita que un mensaje con código HTML rompa o ataque el panel
     private static String escapar(String s) {
-        if (s == null) return "";
-        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-                .replace("\"", "&quot;").replace("'", "&#39;");
+        return ValidadorEntrada.escaparHtml(s);
     }
 
     private static void responder(HttpExchange t, int codigo, String tipo, String cuerpo) throws IOException {

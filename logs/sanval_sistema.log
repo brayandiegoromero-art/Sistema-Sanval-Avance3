@@ -1,0 +1,60 @@
+﻿2026-12-02 23:59:20.843 | INFO  | MantenimientoPS        | Archivo sanval_sistema.log inicializado por mantenimiento.
+2026-12-02 23:59:20.889 | INFO  | MantenimientoPS        | Limpieza de archivos de log (> 30 días): 0 archivo(s) eliminado(s).
+2026-12-03 00:00:11.048 | INFO  | MonitorSistema         | Ejecutando verificación manual de salud del sistema
+2026-12-03 00:00:11.773 | INFO  | MantenimientoSistema   | Rotación no requerida: sanval_sistema.log (364 bytes) por debajo del umbral (5242880 bytes).
+2026-12-03 00:00:12.077 | WARN  | MantenimientoSistema   | Auditoría de inventario omitida: SanvalDB no está disponible.
+2026-12-03 00:00:31.990 | INFO  | MonitorSistema         | Ejecutando verificación manual de salud del sistema
+2026-12-03 00:01:36.867 | INFO  | MonitorSistema         | Ejecutando verificación manual de salud del sistema
+2026-12-03 00:31:35.385 | INFO  | MantenimientoSistema   | Rotación no requerida: sanval_sistema.log (868 bytes) por debajo del umbral (5242880 bytes).
+2026-12-03 00:31:35.837 | WARN  | MantenimientoSistema   | Auditoría de inventario omitida: SanvalDB no está disponible.
+2026-12-03 00:31:51.545 | ERROR | Conexion               | Error de conexion a SanvalDB | excepcion=SQLException: Access denied for user 'root'@'localhost' (using password: YES)
+2026-12-03 00:31:51.563 | WARN  | MensajeContactoDAO     | No se pudo verificar la tabla MensajeContacto porque SanvalDB no está disponible.
+2026-12-03 00:31:51.701 | INFO  | ApiServidor            | Servidor API iniciado en el puerto 8080.
+2026-12-03 00:31:51.703 | INFO  | ApiServidor            | Endpoints activos: /Comprar, /Contacto, /Mensajes, /Salud, /Metricas
+2026-12-03 00:33:50.771 | INFO  | Conexion               | Conexion exitosa a la base de datos SanvalDB.
+2026-12-03 00:33:50.812 | INFO  | MensajeContactoDAO     | Tabla MensajeContacto verificada/lista en SanvalDB.
+2026-12-03 00:33:50.969 | INFO  | ApiServidor            | Servidor API iniciado en el puerto 8080.
+2026-12-03 00:33:50.971 | INFO  | ApiServidor            | Endpoints activos: /Comprar, /Contacto, /Mensajes, /Salud, /Metricas
+2026-12-03 00:34:06.808 | INFO  | Conexion               | Conexion exitosa a la base de datos SanvalDB.
+2026-12-03 00:34:06.850 | INFO  | MensajeContactoDAO     | Tabla MensajeContacto verificada/lista en SanvalDB.
+2026-12-03 00:34:19.152 | INFO  | Conexion               | Conexion exitosa a la base de datos SanvalDB.
+2026-12-03 00:34:19.195 | INFO  | MensajeContactoDAO     | Tabla MensajeContacto verificada/lista en SanvalDB.
+2026-12-03 00:34:40.255 | INFO  | Conexion               | Conexion exitosa a la base de datos SanvalDB.
+2026-12-03 00:34:40.300 | INFO  | MensajeContactoDAO     | Tabla MensajeContacto verificada/lista en SanvalDB.
+2026-12-03 00:34:40.448 | INFO  | ApiServidor            | Servidor API iniciado en el puerto 8080.
+2026-12-03 00:34:40.451 | INFO  | ApiServidor            | Endpoints activos: /Comprar, /Contacto, /Mensajes, /Salud, /Metricas
+2026-12-03 00:34:44.048 | INFO  | Conexion               | Conexion exitosa a la base de datos SanvalDB.
+2026-12-03 00:34:44.085 | INFO  | MensajeContactoDAO     | Tabla MensajeContacto verificada/lista en SanvalDB.
+2026-12-03 00:35:19.857 | INFO  | Conexion               | Conexion exitosa a la base de datos SanvalDB.
+2026-12-03 00:35:19.892 | INFO  | MensajeContactoDAO     | Tabla MensajeContacto verificada/lista en SanvalDB.
+2026-12-03 00:39:56.875 | INFO  | MantenimientoSistema   | Rotación no requerida: sanval_sistema.log (3466 bytes) por debajo del umbral (5242880 bytes).
+2026-12-03 00:39:57.500 | WARN  | MantenimientoSistema   | Auditoría finalizada con observaciones: sinInv=0, stockNegativo=0, stockCritico=3, precioInvalido=0
+2026-12-03 00:40:29.825 | INFO  | Conexion               | Conexion exitosa a la base de datos SanvalDB.
+2026-12-03 00:40:29.858 | INFO  | MensajeContactoDAO     | Tabla MensajeContacto verificada/lista en SanvalDB.
+2026-12-03 00:40:43.850 | INFO  | Conexion               | Conexion exitosa a la base de datos SanvalDB.
+2026-12-03 00:40:43.892 | INFO  | MensajeContactoDAO     | Tabla MensajeContacto verificada/lista en SanvalDB.
+2026-12-03 00:42:58.568 | INFO  | Conexion               | Conexion exitosa a la base de datos SanvalDB.
+2026-12-03 00:42:58.607 | INFO  | MensajeContactoDAO     | Tabla MensajeContacto verificada/lista en SanvalDB.
+2026-12-03 00:44:29.694 | INFO  | Conexion               | Conexion exitosa a la base de datos SanvalDB.
+2026-12-03 00:44:29.736 | INFO  | MensajeContactoDAO     | Tabla MensajeContacto verificada/lista en SanvalDB.
+2026-12-03 00:44:35.393 | INFO  | Conexion               | Conexion exitosa a la base de datos SanvalDB.
+2026-12-03 00:44:35.441 | INFO  | MensajeContactoDAO     | Tabla MensajeContacto verificada/lista en SanvalDB.
+2026-12-03 00:44:44.377 | INFO  | Conexion               | Conexion exitosa a la base de datos SanvalDB.
+2026-12-03 00:44:44.415 | INFO  | MensajeContactoDAO     | Tabla MensajeContacto verificada/lista en SanvalDB.
+2026-12-03 00:44:50.930 | INFO  | MantenimientoSistema   | Rotación no requerida: sanval_sistema.log (5090 bytes) por debajo del umbral (5242880 bytes).
+2026-12-03 00:44:51.445 | WARN  | MantenimientoSistema   | Auditoría finalizada con observaciones: sinInv=0, stockNegativo=0, stockCritico=3, precioInvalido=0
+2026-12-03 00:45:04.729 | INFO  | Conexion               | Conexion exitosa a la base de datos SanvalDB.
+2026-12-03 00:45:04.766 | INFO  | MensajeContactoDAO     | Tabla MensajeContacto verificada/lista en SanvalDB.
+2026-12-03 00:45:09.651 | INFO  | Conexion               | Conexion exitosa a la base de datos SanvalDB.
+2026-12-03 00:45:09.689 | INFO  | MensajeContactoDAO     | Tabla MensajeContacto verificada/lista en SanvalDB.
+2026-12-03 00:46:47.055 | INFO  | Conexion               | Conexion exitosa a la base de datos SanvalDB.
+2026-12-03 00:46:47.074 | INFO  | ProductoDAO            | Stock descontado: SKU=GOR-02, cantidad=1
+2026-12-03 00:46:47.084 | INFO  | ApiServidor            | VENTA EXITOSA desde Web_Sanval: SKU=GOR-02, cantidad=1
+2026-12-03 00:47:04.052 | INFO  | FrmAdministrador       | Iniciando panel administrativo de inventario.
+2026-12-03 00:47:04.738 | INFO  | Conexion               | Conexion exitosa a la base de datos SanvalDB.
+2026-12-03 00:47:04.806 | INFO  | ProductoDAO            | Consulta de inventario ejecutada (12 productos).
+2026-12-03 00:50:01.931 | INFO  | Conexion               | Conexion exitosa a la base de datos SanvalDB.
+2026-12-03 00:50:01.949 | INFO  | ProductoDAO            | Stock actualizado: SKU=GOR-04, nuevoStock=30
+2026-12-03 00:50:01.954 | INFO  | FrmAdministrador       | CRUD ACTUALIZAR_STOCK exitoso: SKU=GOR-04, nuevoStock=30
+2026-12-03 00:50:03.067 | INFO  | Conexion               | Conexion exitosa a la base de datos SanvalDB.
+2026-12-03 00:50:03.084 | INFO  | ProductoDAO            | Consulta de inventario ejecutada (12 productos).
